@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gestion des stocks</title>
+<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+<style>
+:root{--blue:#3459dc;--bg:#f5f7fb;--border:#dce2ec;--text:#26334a;--green:#16865a;--red:#c43d43;--muted:#68758a}
+*{box-sizing:border-box}body{margin:0;padding:22px;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+.page-header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}.page-header h2{margin:0;font-size:22px}
+#identity{margin:0 0 0 auto;max-width:min(620px,65%);text-align:right;padding:9px 13px;font-size:13px}
+.panel{background:#fff;padding:20px;margin-bottom:20px;border-radius:12px;border:1px solid var(--border)}
+h3{font-size:18px;margin:0 0 16px}.filters,.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:13px}
+.field{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}label{font-size:14px;font-weight:bold}
+input,select{width:100%;border:1px solid var(--border);border-radius:7px;padding:10px;font:inherit;background:#fff;color:var(--text)}
+select[multiple]{min-height:110px}input[type=checkbox]{width:auto}
+button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:bold}button:disabled{opacity:.45;cursor:not-allowed}
+.primary{background:var(--blue);color:#fff}.neutral{background:#edf2ff;color:#2945a6}.success{background:#d8f3e5;color:#126b47}
+.info,.error,.ok{padding:12px;border-radius:8px;margin:10px 0;font-size:14px}.info{background:#edf2ff}.error{background:#fde8e8;color:#a72b35}.ok{background:#e2f5eb;color:#126b47}.small{font-size:12px;color:var(--muted)}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:8px}
+.material-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:14px}
+.material-card{border:1px solid var(--border);border-radius:9px;padding:13px;background:#fff}
+.material-card strong{display:block;font-size:15px;margin-bottom:5px}.material-card .meta{font-size:12px;color:var(--muted);margin:3px 0}
+.material-card button{margin-top:9px}
+.choice-row{display:flex;gap:18px;flex-wrap:wrap;padding:9px 0}.choice-row label{font-weight:normal;display:flex;gap:7px;align-items:center}
+.hidden{display:none!important}
+@media(max-width:650px){body{padding:12px}.page-header{align-items:flex-start;flex-direction:column}#identity{margin:0;max-width:100%;text-align:left}}
+</style>
+</head>
+<body>
+<header class="page-header"><h2>Gestion des stocks</h2><div id="identity" class="info">Connexion à Grist et identification de votre profil…</div></header>
+
+<section class="panel">
+  <h3>Rechercher un matériel de mon service</h3>
+  <div class="filters">
+    <div class="field"><label for="filtre-categorie">Catégorie</label><select id="filtre-categorie"><option value="">Toutes les catégories</option></select></div>
+    <div class="field"><label for="recherche">Recherche par nom ou identifiant</label><input id="recherche" type="search" placeholder="Nom du matériel ou IdMateriel"></div>
+  </div>
+  <div id="resultats" class="material-list"><div class="small">Chargement du matériel…</div></div>
+</section>
+
+<section class="panel">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <h3 style="margin:0">Ajouter un matériel</h3>
+    <button id="ouvrir-ajout" class="primary" type="button" disabled>Ajouter un matériel</button>
+  </div>
+  <div id="form-ajout" class="hidden" style="margin-top:18px">
+    <div class="info">Le service prêteur et les référents seront renseignés automatiquement à partir de votre profil.</div>
+    <div class="form-grid">
+      <div class="field"><label for="nouveau-id">Identifiant généré</label><input id="nouveau-id" readonly placeholder="Calculé automatiquement"></div>
+      <div class="field"><label for="nouveau-service">Service prêteur</label><input id="nouveau-service" readonly></div>
+      <div class="field"><label for="nouveau-nom">Matériel</label><input id="nouveau-nom" maxlength="250" placeholder="Nom du matériel"></div>
+      <div class="field"><label for="nouveau-categorie">Catégorie</label><select id="nouveau-categorie"><option value="">Choisir une catégorie</option></select></div>
+      <div class="field"><label for="nouveau-quantite">Quantité en stock</label><input id="nouveau-quantite" type="number" min="0" step="1" value="1"></div>
+    </div>
+    <div class="field"><label>Services destinataires</label><div class="choice-row">
+      <label><input type="radio" name="nouveau-destinataires" value="tous" checked> Tous les services</label>
+      <label><input type="radio" name="nouveau-destinataires" value="aucun"> Aucun service</label>
+    </div></div>
+    <div class="field"><label for="nouveau-referents">Référents affectés à ce matériel</label><select id="nouveau-referents" multiple disabled></select><div class="small">Tous les référents de votre service sont sélectionnés automatiquement. Vous pouvez ajuster cette sélection.</div></div>
+    <div class="field"><label><input id="nouveau-consommable" type="checkbox"> Matériel consommable</label></div>
+    <div id="message-ajout"></div>
+    <div class="actions"><button id="enregistrer-ajout" class="primary" type="button">Enregistrer le matériel</button><button id="annuler-ajout" class="neutral" type="button">Annuler</button></div>
+  </div>
+</section>
+
+<section id="fiche-section" class="panel hidden">
+  <h3>Fiche matériel</h3>
+  <div id="fiche-identifiant" class="info"></div>
+  <div class="form-grid">
+    <div class="field"><label for="fiche-nom">Matériel</label><input id="fiche-nom" maxlength="250"></div>
+    <div class="field"><label for="fiche-categorie">Catégorie</label><select id="fiche-categorie"><option value="">Choisir une catégorie</option></select></div>
+    <div class="field"><label for="fiche-quantite">Quantité en stock</label><input id="fiche-quantite" type="number" min="0" step="1"></div>
+  </div>
+  <div class="field"><label>Services destinataires</label><div class="choice-row">
+    <label><input type="radio" name="fiche-destinataires" value="tous"> Tous les services</label>
+    <label><input type="radio" name="fiche-destinataires" value="aucun"> Aucun service</label>
+  </div></div>
+  <div class="field"><label for="fiche-referents">Référents affectés à ce matériel</label><select id="fiche-referents" multiple></select></div>
+  <div class="field"><label><input id="fiche-consommable" type="checkbox"> Matériel consommable</label></div>
+  <div id="message-fiche"></div>
+  <div class="actions"><button id="enregistrer-fiche" class="primary" type="button">Enregistrer les modifications</button><button id="fermer-fiche" class="neutral" type="button">Fermer la fiche</button></div>
+</section>
+
+<script>
+"use strict";
+const VERSION_WIDGET="1.0.0";
+const TABLE_MATERIEL="MATERIEL",TABLE_UTILISATEURS="Utilisateurs",TABLE_IDENTIFICATION="Identification";
+const SERVICES=["Unité DCP","Centre culturel - Direction technique","Centre culturel accueil événement","Cinéma","Direction"];
+const PREFIXES={"Unité DCP":"A","Centre culturel - Direction technique":"B","Centre culturel accueil événement":"C","Cinéma":"D","Direction":"E"};
+let materiels=[],utilisateurs=[],currentUserRecord=null,materielSelectionne=null;
+const $=id=>document.getElementById(id);
+
+function rowsFromGrist(data){
+  if(!data||!Array.isArray(data.id))return [];
+  return data.id.map((id,i)=>{const r={id};for(const k of Object.keys(data))if(k!=="id")r[k]=data[k][i];return r;});
+}
+function normaliserListe(v){
+  if(v==null||v==="")return [];
+  if(Array.isArray(v))return v[0]==="L"?v.slice(1):v;
+  if(typeof v==="string"){try{const p=JSON.parse(v);if(Array.isArray(p))return p[0]==="L"?p.slice(1):p;}catch(_){}return [v];}
+  return [v];
+}
+function listeGrist(values){return ["L",...values];}
+function serviceUtilisateur(){return currentUserRecord?String(currentUserRecord.Service||"").trim():"";}
+function materielDuService(m){return Boolean(currentUserRecord&&m&&m.ServicePreteur===serviceUtilisateur());}
+function referentsDuService(){
+  return utilisateurs.filter(u=>u.ReferentMateriel===true&&String(u.Service||"").trim()===serviceUtilisateur());
+}
+async function identifierUtilisateur(){
+  currentUserRecord=null;
+  const raw=await grist.docApi.fetchTable(TABLE_IDENTIFICATION);
+  const identites=rowsFromGrist(raw);
+  if(identites.length!==1){
+    throw new Error(identites.length===0
+      ?"Aucune ligne visible dans la table Identification. Vérifiez les permissions avancées de cette table."
+      :"Plusieurs lignes visibles dans la table Identification. Chaque utilisateur doit voir exactement une seule ligne.");
+  }
+  const email=String(identites[0].Email||"").trim().toLowerCase();
+  if(!email)throw new Error("La colonne Email de la table Identification est vide.");
+  currentUserRecord=utilisateurs.find(u=>String(u.Email||"").trim().toLowerCase()===email)||null;
+  if(!currentUserRecord)throw new Error("Aucun profil correspondant à "+email+" dans la table Utilisateurs.");
+  if(currentUserRecord.ReferentMateriel!==true)throw new Error("Ce widget est réservé aux référents matériel.");
+  if(!PREFIXES[serviceUtilisateur()])throw new Error("Votre service n'est pas associé à un préfixe IdMateriel : "+serviceUtilisateur());
+}
+function afficherIdentite(){
+  $("identity").className="ok";
+  $("identity").textContent="Connecté : "+(currentUserRecord.NomComplet||currentUserRecord.Email)+" — Service : "+serviceUtilisateur();
+}
+function categoriesExistantes(){
+  return [...new Set(materiels.map(m=>String(m.Categorie||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"fr"));
+}
+function remplirCategories(select,selected=""){
+  select.innerHTML='<option value="">Choisir une catégorie</option>';
+  categoriesExistantes().forEach(c=>{const o=document.createElement("option");o.value=c;o.textContent=c;select.appendChild(o);});
+  if(selected&&categoriesExistantes().includes(selected))select.value=selected;
+}
+function remplirReferents(select,selection=[]){
+  select.innerHTML="";
+  const ids=selection.map(Number);
+  referentsDuService().forEach(u=>{
+    const o=document.createElement("option");o.value=String(u.id);
+    o.textContent=(u.NomComplet||u.Email||("Utilisateur "+u.id))+" — "+(u.Email||"");
+    o.selected=ids.includes(Number(u.id));select.appendChild(o);
+  });
+}
+function selectionReferents(select){return [...select.selectedOptions].map(o=>Number(o.value)).filter(Number.isFinite);}
+function valeursDestinataires(mode){return listeGrist(mode==="tous"?SERVICES:[]);}
+function modeDestinataires(v){
+  const values=normaliserListe(v);
+  return SERVICES.every(s=>values.includes(s))?"tous":"aucun";
+}
+function definirRadioDestinataires(name,mode){
+  const el=document.querySelector('input[name="'+name+'"][value="'+mode+'"]');
+  if(el)el.checked=true;
+}
+function lireRadioDestinataires(name){
+  return document.querySelector('input[name="'+name+'"]:checked')?.value||"aucun";
+}
+function prochainIdMateriel(){
+  const prefix=PREFIXES[serviceUtilisateur()];
+  let max=0;
+  materiels.forEach(m=>{
+    const id=String(m.IdMateriel||"").trim();
+    const match=id.match(new RegExp("^"+prefix+"(\\d{3,})$"));
+    if(match)max=Math.max(max,Number(match[1]));
+  });
+  return prefix+String(max+1).padStart(3,"0");
+}
+function afficherResultats(){
+  const zone=$("resultats"),filtre=$("filtre-categorie").value.toLowerCase(),q=$("recherche").value.trim().toLowerCase();
+  const liste=materiels.filter(m=>materielDuService(m))
+    .filter(m=>!filtre||String(m.Categorie||"").toLowerCase()===filtre)
+    .filter(m=>!q||String(m.Materiel||"").toLowerCase().includes(q)||String(m.IdMateriel||"").toLowerCase().includes(q))
+    .sort((a,b)=>String(a.Materiel||"").localeCompare(String(b.Materiel||""),"fr"));
+  zone.innerHTML="";
+  if(!liste.length){const p=document.createElement("div");p.className="small";p.textContent="Aucun matériel ne correspond à votre recherche dans votre service.";zone.appendChild(p);return;}
+  liste.forEach(m=>{
+    const card=document.createElement("article");card.className="material-card";
+    const title=document.createElement("strong");title.textContent=m.Materiel||"Matériel sans nom";
+    const id=document.createElement("div");id.className="meta";id.textContent="Identifiant : "+(m.IdMateriel||"non renseigné");
+    const cat=document.createElement("div");cat.className="meta";cat.textContent="Catégorie : "+(m.Categorie||"non renseignée");
+    const qty=document.createElement("div");qty.className="meta";qty.textContent="Stock : "+(m.Quantite??0);
+    const con=document.createElement("div");con.className="meta";con.textContent=m.Consommable===true?"Consommable":"Non consommable";
+    const btn=document.createElement("button");btn.type="button";btn.className="neutral";btn.textContent="Ouvrir la fiche";btn.addEventListener("click",()=>ouvrirFiche(m.id));
+    card.append(title,id,cat,qty,con,btn);zone.appendChild(card);
+  });
+}
+function afficherCategories(){
+  remplirCategories($("filtre-categorie"),$("filtre-categorie").value);
+  remplirCategories($("nouveau-categorie"));
+}
+async function chargerDonnees(){
+  const [m,u]=await Promise.all([grist.docApi.fetchTable(TABLE_MATERIEL),grist.docApi.fetchTable(TABLE_UTILISATEURS)]);
+  materiels=rowsFromGrist(m);utilisateurs=rowsFromGrist(u);
+  await identifierUtilisateur();
+  afficherIdentite();afficherCategories();afficherResultats();
+  $("nouveau-service").value=serviceUtilisateur();
+  $("nouveau-id").value=prochainIdMateriel();
+  remplirReferents($("nouveau-referents"),referentsDuService().map(u=>u.id));
+  $("ouvrir-ajout").disabled=false;
+}
+function ouvrirAjout(){
+  $("form-ajout").classList.remove("hidden");
+  $("message-ajout").textContent="";
+  $("nouveau-id").value=prochainIdMateriel();
+  $("nouveau-service").value=serviceUtilisateur();
+  $("nouveau-nom").value="";$("nouveau-quantite").value="1";
+  $("nouveau-consommable").checked=false;
+  $("nouveau-categorie").value="";
+  definirRadioDestinataires("nouveau-destinataires","tous");
+  remplirReferents($("nouveau-referents"),referentsDuService().map(u=>u.id));
+  $("form-ajout").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function fermerAjout(){$("form-ajout").classList.add("hidden");}
+function validerChamps(nom,categorie,quantite){
+  if(!nom.trim())throw new Error("Renseignez le nom du matériel.");
+  if(!categorie)throw new Error("Sélectionnez une catégorie existante.");
+  if(!Number.isInteger(quantite)||quantite<0)throw new Error("La quantité doit être un nombre entier positif ou nul.");
+}
+async function enregistrerAjout(){
+  const btn=$("enregistrer-ajout"),msg=$("message-ajout");msg.className="";msg.textContent="";
+  try{
+    if(!currentUserRecord||currentUserRecord.ReferentMateriel!==true)throw new Error("Profil référent non vérifié.");
+    await chargerDonnees();
+    const nom=$("nouveau-nom").value.trim(),categorie=$("nouveau-categorie").value,quantite=Number($("nouveau-quantite").value);
+    validerChamps(nom,categorie,quantite);
+    const id=prochainIdMateriel();
+    if(materiels.some(m=>String(m.IdMateriel||"").trim()===id))throw new Error("L'identifiant "+id+" existe déjà. Actualisez les données puis recommencez.");
+    const referents=selectionReferents($("nouveau-referents"));
+    if(!referents.length)throw new Error("Sélectionnez au moins un référent de votre service.");
+    const fields={
+      IdMateriel:id,Materiel:nom,Categorie:categorie,Quantite:quantite,
+      ServicePreteur:serviceUtilisateur(),Referent:listeGrist(referents),
+      ServicesDestinataires:valeursDestinataires(lireRadioDestinataires("nouveau-destinataires")),
+      Consommable:$("nouveau-consommable").checked
+    };
+    btn.disabled=true;
+    await grist.docApi.applyUserActions([["AddRecord",TABLE_MATERIEL,null,fields]]);
+    await chargerDonnees();
+    msg.className="ok";msg.textContent="Le matériel "+id+" a été créé.";
+    $("nouveau-nom").value="";$("nouveau-quantite").value="1";$("nouveau-consommable").checked=false;
+    $("nouveau-id").value=prochainIdMateriel();
+    remplirReferents($("nouveau-referents"),referentsDuService().map(u=>u.id));
+  }catch(e){msg.className="error";msg.textContent="Création impossible : "+(e.message||e);}
+  finally{btn.disabled=false;}
+}
+function ouvrirFiche(id){
+  const m=materiels.find(x=>Number(x.id)===Number(id));
+  if(!m||!materielDuService(m)){$("message-fiche").className="error";$("message-fiche").textContent="Ce matériel ne relève pas de votre service.";return;}
+  materielSelectionne=m;
+  $("fiche-identifiant").textContent="Identifiant : "+(m.IdMateriel||"non renseigné")+" — Service prêteur : "+m.ServicePreteur;
+  $("fiche-nom").value=m.Materiel||"";
+  remplirCategories($("fiche-categorie"),String(m.Categorie||""));
+  $("fiche-quantite").value=Number(m.Quantite||0);
+  definirRadioDestinataires("fiche-destinataires",modeDestinataires(m.ServicesDestinataires));
+  remplirReferents($("fiche-referents"),normaliserListe(m.Referent));
+  $("fiche-consommable").checked=m.Consommable===true;
+  $("message-fiche").className="";$("message-fiche").textContent="";
+  $("fiche-section").classList.remove("hidden");
+  $("fiche-section").scrollIntoView({behavior:"smooth",block:"start"});
+}
+async function enregistrerFiche(){
+  const msg=$("message-fiche"),btn=$("enregistrer-fiche");msg.className="";msg.textContent="";
+  try{
+    if(!materielSelectionne||!materielDuService(materielSelectionne))throw new Error("Aucun matériel de votre service n'est sélectionné.");
+    const nom=$("fiche-nom").value.trim(),categorie=$("fiche-categorie").value,quantite=Number($("fiche-quantite").value);
+    validerChamps(nom,categorie,quantite);
+    const referents=selectionReferents($("fiche-referents"));
+    if(!referents.length)throw new Error("Sélectionnez au moins un référent de votre service.");
+    const fields={
+      Materiel:nom,Categorie:categorie,Quantite:quantite,
+      Referent:listeGrist(referents),
+      ServicesDestinataires:valeursDestinataires(lireRadioDestinataires("fiche-destinataires")),
+      Consommable:$("fiche-consommable").checked
+    };
+    btn.disabled=true;
+    await grist.docApi.applyUserActions([["UpdateRecord",TABLE_MATERIEL,materielSelectionne.id,fields]]);
+    await chargerDonnees();
+    materielSelectionne=materiels.find(m=>Number(m.id)===Number(materielSelectionne.id))||null;
+    msg.className="ok";msg.textContent="Les modifications ont été enregistrées.";
+    if(materielSelectionne)ouvrirFiche(materielSelectionne.id);
+  }catch(e){msg.className="error";msg.textContent="Modification impossible : "+(e.message||e);}
+  finally{btn.disabled=false;}
+}
+$("filtre-categorie").addEventListener("change",afficherResultats);
+$("recherche").addEventListener("input",afficherResultats);
+$("ouvrir-ajout").addEventListener("click",ouvrirAjout);
+$("annuler-ajout").addEventListener("click",fermerAjout);
+$("enregistrer-ajout").addEventListener("click",enregistrerAjout);
+$("enregistrer-fiche").addEventListener("click",enregistrerFiche);
+$("fermer-fiche").addEventListener("click",()=>{$("fiche-section").classList.add("hidden");materielSelectionne=null;});
+grist.ready({requiredAccess:"full"});
+chargerDonnees().catch(e=>{$("identity").className="error";$("identity").textContent="Erreur de connexion à Grist : "+(e.message||e);$("ouvrir-ajout").disabled=true;});
+</script>
+</body>
+</html>
