@@ -59,6 +59,8 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
       <div class="field"><label for="nouveau-nom">Matériel</label><input id="nouveau-nom" maxlength="250" placeholder="Nom du matériel"></div>
       <div class="field"><label for="nouveau-categorie">Catégorie</label><select id="nouveau-categorie"><option value="">Choisir une catégorie</option></select></div>
       <div class="field"><label for="nouveau-quantite">Quantité en stock</label><input id="nouveau-quantite" type="number" min="0" step="1" value="1"></div>
+      <div class="field"><label for="nouveau-emplacement">Emplacement</label><input id="nouveau-emplacement" type="text" maxlength="250" placeholder="Lieu de rangement"></div>
+      <div class="field"><label for="nouveau-etat">État</label><input id="nouveau-etat" type="text" maxlength="250" placeholder="État du matériel"></div>
     </div>
     <div class="field"><label>Services destinataires</label><div class="choice-row">
       <label><input type="radio" name="nouveau-destinataires" value="tous" checked> Tous les services</label>
@@ -78,6 +80,8 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
     <div class="field"><label for="fiche-nom">Matériel</label><input id="fiche-nom" maxlength="250"></div>
     <div class="field"><label for="fiche-categorie">Catégorie</label><select id="fiche-categorie"><option value="">Choisir une catégorie</option></select></div>
     <div class="field"><label for="fiche-quantite">Quantité en stock</label><input id="fiche-quantite" type="number" min="0" step="1"></div>
+    <div class="field"><label for="fiche-emplacement">Emplacement</label><input id="fiche-emplacement" type="text" maxlength="250" placeholder="Lieu de rangement"></div>
+    <div class="field"><label for="fiche-etat">État</label><input id="fiche-etat" type="text" maxlength="250" placeholder="État du matériel"></div>
   </div>
   <div class="field"><label>Services destinataires</label><div class="choice-row">
     <label><input type="radio" name="fiche-destinataires" value="tous"> Tous les services</label>
@@ -189,8 +193,10 @@ function afficherResultats(){
     const cat=document.createElement("div");cat.className="meta";cat.textContent="Catégorie : "+(m.Categorie||"non renseignée");
     const qty=document.createElement("div");qty.className="meta";qty.textContent="Stock : "+(m.Quantite??0);
     const con=document.createElement("div");con.className="meta";con.textContent=m.Consommable===true?"Consommable":"Non consommable";
+    const emplacement=document.createElement("div");emplacement.className="meta";emplacement.textContent="Emplacement : "+(m.Emplacement||"non renseigné");
+    const etat=document.createElement("div");etat.className="meta";etat.textContent="État : "+(m.Etat||"non renseigné");
     const btn=document.createElement("button");btn.type="button";btn.className="neutral";btn.textContent="Ouvrir la fiche";btn.addEventListener("click",()=>ouvrirFiche(m.id));
-    card.append(title,id,cat,qty,con,btn);zone.appendChild(card);
+    card.append(title,id,cat,qty,con,emplacement,etat,btn);zone.appendChild(card);
   });
 }
 function afficherCategories(){
@@ -217,7 +223,7 @@ function ouvrirAjout(){
   $("message-ajout").textContent="";
   $("nouveau-id").value=prochainIdMateriel();
   $("nouveau-service").value=serviceUtilisateur();
-  $("nouveau-nom").value="";$("nouveau-quantite").value="1";
+  $("nouveau-nom").value="";$("nouveau-quantite").value="1";$("nouveau-emplacement").value="";$("nouveau-etat").value="";
   $("nouveau-consommable").checked=false;
   $("nouveau-categorie").value="";
   definirRadioDestinataires("nouveau-destinataires","tous");
@@ -244,6 +250,7 @@ async function enregistrerAjout(){
     if(!referents.length)throw new Error("Sélectionnez au moins un référent de votre service.");
     const fields={
       IdMateriel:id,Materiel:nom,Categorie:categorie,Quantite:quantite,
+      Emplacement: $("nouveau-emplacement").value.trim(),Etat:$("nouveau-etat").value.trim(),
       ServicePreteur:serviceUtilisateur(),Referent:listeGrist(referents),
       ServicesDestinataires:valeursDestinataires(lireRadioDestinataires("nouveau-destinataires")),
       Consommable:$("nouveau-consommable").checked
@@ -252,7 +259,7 @@ async function enregistrerAjout(){
     await grist.docApi.applyUserActions([["AddRecord",TABLE_MATERIEL,null,fields]]);
     await chargerDonnees();
     msg.className="ok";msg.textContent="Le matériel "+id+" a été créé.";
-    $("nouveau-nom").value="";$("nouveau-quantite").value="1";$("nouveau-consommable").checked=false;
+    $("nouveau-nom").value="";$("nouveau-quantite").value="1";$("nouveau-emplacement").value="";$("nouveau-etat").value="";$("nouveau-consommable").checked=false;
     $("nouveau-id").value=prochainIdMateriel();
     remplirReferents($("nouveau-referents"),referentsDuService().map(u=>u.id));
   }catch(e){msg.className="error";msg.textContent="Création impossible : "+(e.message||e);}
@@ -266,6 +273,7 @@ function ouvrirFiche(id){
   $("fiche-nom").value=m.Materiel||"";
   remplirCategories($("fiche-categorie"),String(m.Categorie||""));
   $("fiche-quantite").value=Number(m.Quantite||0);
+  $("fiche-emplacement").value=m.Emplacement||"";$("fiche-etat").value=m.Etat||"";
   definirRadioDestinataires("fiche-destinataires",modeDestinataires(m.ServicesDestinataires));
   remplirReferents($("fiche-referents"),normaliserListe(m.Referent));
   $("fiche-consommable").checked=m.Consommable===true;
@@ -283,6 +291,7 @@ async function enregistrerFiche(){
     if(!referents.length)throw new Error("Sélectionnez au moins un référent de votre service.");
     const fields={
       Materiel:nom,Categorie:categorie,Quantite:quantite,
+      Emplacement:$("fiche-emplacement").value.trim(),Etat:$("fiche-etat").value.trim(),
       Referent:listeGrist(referents),
       ServicesDestinataires:valeursDestinataires(lireRadioDestinataires("fiche-destinataires")),
       Consommable:$("fiche-consommable").checked
