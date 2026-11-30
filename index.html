@@ -19,6 +19,7 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
 .primary{background:var(--blue);color:#fff}.neutral{background:#edf2ff;color:#2945a6}.success{background:#d8f3e5;color:#126b47}
 .info,.error,.ok{padding:12px;border-radius:8px;margin:10px 0;font-size:14px}.info{background:#edf2ff}.error{background:#fde8e8;color:#a72b35}.ok{background:#e2f5eb;color:#126b47}.small{font-size:12px;color:var(--muted)}
 .actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:8px}
+.home-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:22px}.home-choice{min-height:145px;padding:24px;text-align:left;border:1px solid var(--border);border-radius:14px;background:#fff;display:flex;flex-direction:column;justify-content:center;gap:12px;box-shadow:0 2px 8px rgba(30,50,90,.06)}.home-choice strong{font-size:19px}.home-choice span{font-size:14px;font-weight:normal;color:var(--muted);line-height:1.45}.home-choice:hover{border-color:var(--blue);transform:translateY(-1px)}.view-nav{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 .material-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:14px}
 .material-card{border:1px solid var(--border);border-radius:9px;padding:13px;background:#fff}
 .material-card strong{display:block;font-size:15px;margin-bottom:5px}.material-card .meta{font-size:12px;color:var(--muted);margin:3px 0}
@@ -31,8 +32,16 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
 <body>
 <header class="page-header"><h2>Gestion des stocks</h2><div id="identity" class="info">Connexion à Grist et identification de votre profil…</div></header>
 
-<section class="panel">
-  <h3>Rechercher un matériel de mon service</h3>
+<section id="vue-accueil" class="panel">
+  <h3>Que souhaitez-vous faire ?</h3>
+  <div class="home-actions">
+    <button id="aller-recherche" class="home-choice" type="button" disabled><strong>⌕ Rechercher un matériel de mon service</strong><span>Consulter les matériels de votre service et accéder à leurs fiches pour les modifier.</span></button>
+    <button id="aller-ajout" class="home-choice" type="button" disabled><strong>＋ Ajouter un matériel</strong><span>Créer une nouvelle fiche matériel et renseigner ses caractéristiques.</span></button>
+  </div>
+</section>
+
+<section id="vue-recherche" class="panel hidden">
+  <div class="view-nav"><h3 style="margin:0">Rechercher un matériel de mon service</h3><button id="retour-accueil-recherche" class="neutral" type="button">← Accueil</button></div>
   <div class="filters">
     <div class="field"><label for="filtre-categorie">Catégorie</label><select id="filtre-categorie"><option value="">Toutes les catégories</option></select></div>
     <div class="field"><label for="recherche">Recherche par nom ou identifiant</label><input id="recherche" type="search" placeholder="Nom du matériel ou IdMateriel"></div>
@@ -40,12 +49,9 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
   <div id="resultats" class="material-list"><div class="small">Chargement du matériel…</div></div>
 </section>
 
-<section class="panel">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-    <h3 style="margin:0">Ajouter un matériel</h3>
-    <button id="ouvrir-ajout" class="primary" type="button" disabled>Ajouter un matériel</button>
-  </div>
-  <div id="form-ajout" class="hidden" style="margin-top:18px">
+<section id="vue-ajout" class="panel hidden">
+  <div class="view-nav"><h3 style="margin:0">Ajouter un matériel</h3><button id="retour-accueil-ajout" class="neutral" type="button">← Accueil</button></div>
+  <div id="form-ajout" style="margin-top:18px">
     <div class="info">Le service prêteur et les référents seront renseignés automatiquement à partir de votre profil.</div>
     <div class="form-grid">
       <div class="field"><label for="nouveau-id">Identifiant généré</label><input id="nouveau-id" readonly placeholder="Calculé automatiquement"></div>
@@ -199,9 +205,14 @@ async function chargerDonnees(){
   $("nouveau-service").value=serviceUtilisateur();
   $("nouveau-id").value=prochainIdMateriel();
   remplirReferents($("nouveau-referents"),referentsDuService().map(u=>u.id));
-  $("ouvrir-ajout").disabled=false;
+  $("aller-recherche").disabled=false;$("aller-ajout").disabled=false;
+}
+function ouvrirVue(id){
+  ["vue-accueil","vue-recherche","vue-ajout"].forEach(viewId=>$(viewId).classList.toggle("hidden",viewId!==id));
+  $("fiche-section").classList.add("hidden");
 }
 function ouvrirAjout(){
+  ouvrirVue("vue-ajout");
   $("form-ajout").classList.remove("hidden");
   $("message-ajout").textContent="";
   $("nouveau-id").value=prochainIdMateriel();
@@ -287,13 +298,16 @@ async function enregistrerFiche(){
 }
 $("filtre-categorie").addEventListener("change",afficherResultats);
 $("recherche").addEventListener("input",afficherResultats);
-$("ouvrir-ajout").addEventListener("click",ouvrirAjout);
+$("aller-recherche").addEventListener("click",()=>ouvrirVue("vue-recherche"));
+$("aller-ajout").addEventListener("click",ouvrirAjout);
+$("retour-accueil-recherche").addEventListener("click",()=>ouvrirVue("vue-accueil"));
+$("retour-accueil-ajout").addEventListener("click",()=>ouvrirVue("vue-accueil"));
 $("annuler-ajout").addEventListener("click",fermerAjout);
 $("enregistrer-ajout").addEventListener("click",enregistrerAjout);
 $("enregistrer-fiche").addEventListener("click",enregistrerFiche);
 $("fermer-fiche").addEventListener("click",()=>{$("fiche-section").classList.add("hidden");materielSelectionne=null;});
 grist.ready({requiredAccess:"full"});
-chargerDonnees().catch(e=>{$("identity").className="error";$("identity").textContent="Erreur de connexion à Grist : "+(e.message||e);$("ouvrir-ajout").disabled=true;});
+chargerDonnees().catch(e=>{$("identity").className="error";$("identity").textContent="Erreur de connexion à Grist : "+(e.message||e);$("aller-recherche").disabled=true;$("aller-ajout").disabled=true;});
 </script>
 </body>
 </html>
