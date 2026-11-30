@@ -58,7 +58,7 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
       <label><input type="radio" name="nouveau-destinataires" value="tous" checked> Tous les services</label>
       <label><input type="radio" name="nouveau-destinataires" value="aucun"> Aucun service</label>
     </div></div>
-    <div class="field"><label for="nouveau-referents">Référents affectés à ce matériel</label><select id="nouveau-referents" multiple disabled></select><div class="small">Tous les référents de votre service sont sélectionnés automatiquement. Vous pouvez ajuster cette sélection.</div></div>
+    <div class="field"><label for="nouveau-referents">Référents affectés à ce matériel</label><select id="nouveau-referents" multiple></select><div class="small">Tous les référents de votre service sont sélectionnés automatiquement. Vous pouvez ajuster cette sélection.</div></div>
     <div class="field"><label><input id="nouveau-consommable" type="checkbox"> Matériel consommable</label></div>
     <div id="message-ajout"></div>
     <div class="actions"><button id="enregistrer-ajout" class="primary" type="button">Enregistrer le matériel</button><button id="annuler-ajout" class="neutral" type="button">Annuler</button></div>
@@ -223,7 +223,8 @@ async function enregistrerAjout(){
   const btn=$("enregistrer-ajout"),msg=$("message-ajout");msg.className="";msg.textContent="";
   try{
     if(!currentUserRecord||currentUserRecord.ReferentMateriel!==true)throw new Error("Profil référent non vérifié.");
-    await chargerDonnees();
+    const latest=rowsFromGrist(await grist.docApi.fetchTable(TABLE_MATERIEL));
+    materiels=latest;
     const nom=$("nouveau-nom").value.trim(),categorie=$("nouveau-categorie").value,quantite=Number($("nouveau-quantite").value);
     validerChamps(nom,categorie,quantite);
     const id=prochainIdMateriel();
@@ -280,7 +281,7 @@ async function enregistrerFiche(){
     await chargerDonnees();
     materielSelectionne=materiels.find(m=>Number(m.id)===Number(materielSelectionne.id))||null;
     msg.className="ok";msg.textContent="Les modifications ont été enregistrées.";
-    if(materielSelectionne)ouvrirFiche(materielSelectionne.id);
+    if(materielSelectionne){ouvrirFiche(materielSelectionne.id);msg.className="ok";msg.textContent="Les modifications ont été enregistrées.";}
   }catch(e){msg.className="error";msg.textContent="Modification impossible : "+(e.message||e);}
   finally{btn.disabled=false;}
 }
