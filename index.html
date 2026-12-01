@@ -36,6 +36,7 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
   <h3>Que souhaitez-vous faire ?</h3>
   <div class="home-actions">
     <button id="aller-recherche" class="home-choice" type="button" disabled><strong>⌕ Rechercher un matériel de mon service</strong><span>Consulter les matériels de votre service et accéder à leurs fiches pour les modifier.</span></button>
+    <button id="aller-reservation" class="home-choice" type="button" disabled><strong>↗ Réserver un matériel de mon service</strong><span>Créer une réservation personnelle, automatiquement validée après vérification du stock.</span></button>
     <button id="aller-ajout" class="home-choice" type="button" disabled><strong>＋ Ajouter un matériel</strong><span>Créer une nouvelle fiche matériel et renseigner ses caractéristiques.</span></button>
   </div>
 </section>
@@ -48,7 +49,22 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
   </div>
   <div id="resultats" class="material-list"><div class="small">Chargement du matériel…</div></div>
 </section>
-
+<section id="vue-reservation" class="panel hidden">
+  <div class="view-nav"><h3 style="margin:0">Réserver un matériel de mon service</h3><button id="retour-accueil-reservation" class="neutral" type="button">← Accueil</button></div>
+  <h3>Nouvelle réservation personnelle</h3>
+  <p class="small">Cette réservation concerne votre propre utilisation du matériel de votre service. Elle est automatiquement validée après vérification du stock.</p>
+  <div class="field"><label for="reservation-materiel">Matériel à réserver</label><select id="reservation-materiel"><option value="">Choisir un matériel</option></select><div id="reservation-materiel-details" class="info">Les informations d’emplacement et d’état apparaîtront après sélection du matériel.</div></div>
+  <div class="field"><label for="reservation-quantite">Quantité</label><input id="reservation-quantite" type="number" min="1" step="1" value="1" style="max-width:130px"></div>
+  <div class="form-grid">
+    <div class="field"><label for="reservation-debut-date">Début du prêt — date</label><input id="reservation-debut-date" type="date"></div>
+    <div class="field"><label for="reservation-debut-time">Début du prêt — heure</label><input id="reservation-debut-time" type="time" value="09:00"></div>
+    <div class="field"><label for="reservation-fin-date">Fin du prêt — date</label><input id="reservation-fin-date" type="date"></div>
+    <div class="field"><label for="reservation-fin-time">Fin du prêt — heure</label><input id="reservation-fin-time" type="time" value="17:00"></div>
+  </div>
+  <div class="field"><label for="reservation-details">Motif / utilisation prévue</label><textarea id="reservation-details" rows="3" placeholder="Précisez l'utilisation prévue…"></textarea></div>
+  <div id="reservation-disponibilite" class="info">Sélectionnez un matériel et une période.</div><div id="reservation-message"></div>
+  <div class="actions"><button id="reservation-enregistrer" class="primary" type="button" disabled>Créer la réservation (validation automatique)</button></div>
+</section>
 <section id="vue-ajout" class="panel hidden">
   <div class="view-nav"><h3 style="margin:0">Ajouter un matériel</h3><button id="retour-accueil-ajout" class="neutral" type="button">← Accueil</button></div>
   <div id="form-ajout" style="margin-top:18px">
@@ -96,10 +112,11 @@ button{border:0;border-radius:7px;padding:10px 14px;cursor:pointer;font-weight:b
 <script>
 "use strict";
 const VERSION_WIDGET="1.0.0";
-const TABLE_MATERIEL="MATERIEL",TABLE_UTILISATEURS="Utilisateurs",TABLE_IDENTIFICATION="Identification";
+const TABLE_MATERIEL="MATERIEL",TABLE_UTILISATEURS="Utilisateurs",TABLE_IDENTIFICATION="Identification",TABLE_DEMANDES="DEMANDES",TABLE_SUIVI="SUIVI_DEMANDES";
+const STATUTS_RESERVANTS=["En attente","Validée","Prêtée"];
 const SERVICES=["Unité DCP","Centre culturel - Direction technique","Centre culturel - accueil événement","Cinéma","Direction"];
 const PREFIXES={"Unité DCP":"A","Centre culturel - Direction technique":"B","Centre culturel - accueil événement":"C","Cinéma":"D","Direction":"E"};
-let materiels=[],utilisateurs=[],currentUserRecord=null,materielSelectionne=null;
+let materiels=[],utilisateurs=[],demandes=[],lignes=[],currentUserRecord=null,materielSelectionne=null;
 const $=id=>document.getElementById(id);
 
 function rowsFromGrist(data){
@@ -204,17 +221,79 @@ function afficherCategories(){
   remplirCategories($("nouveau-categorie"));
 }
 async function chargerDonnees(){
-  const [m,u]=await Promise.all([grist.docApi.fetchTable(TABLE_MATERIEL),grist.docApi.fetchTable(TABLE_UTILISATEURS)]);
-  materiels=rowsFromGrist(m);utilisateurs=rowsFromGrist(u);
+  const [m,u,d,s]=await Promise.all([grist.docApi.fetchTable(TABLE_MATERIEL),grist.docApi.fetchTable(TABLE_UTILISATEURS),grist.docApi.fetchTable(TABLE_DEMANDES),grist.docApi.fetchTable(TABLE_SUIVI)]);
+  materiels=rowsFromGrist(m);utilisateurs=rowsFromGrist(u);demandes=rowsFromGrist(d);lignes=rowsFromGrist(s);
   await identifierUtilisateur();
   afficherIdentite();afficherCategories();afficherResultats();
   $("nouveau-service").value=serviceUtilisateur();
   $("nouveau-id").value=prochainIdMateriel();
   remplirReferents($("nouveau-referents"),referentsDuService().map(u=>u.id));
-  $("aller-recherche").disabled=false;$("aller-ajout").disabled=false;
+  afficherCatalogueReservation();verifierReservation();
+  $("aller-recherche").disabled=false;$("aller-reservation").disabled=false;$("aller-ajout").disabled=false;
+}
+function materielParId(id){return materiels.find(m=>Number(m.id)===Number(id));}
+function chevauche(a1,a2,b1,b2){return a1<b2&&a2>b1;}
+function stockDisponible(id,debut,fin){
+  const m=materielParId(id);if(!m)return 0;
+  const reserve=lignes.filter(l=>Number(l.Materiel)===Number(id)&&STATUTS_RESERVANTS.includes(l.StatutDemande)&&l.DebutPret!=null&&l.FinPret!=null&&chevauche(Number(l.DebutPret),Number(l.FinPret),debut,fin)).reduce((s,l)=>s+Number(l.Quantite||0),0);
+  return Number(m.Quantite||0)-reserve;
+}
+function afficherCatalogueReservation(){
+  const s=$("reservation-materiel");s.innerHTML='<option value="">Choisir un matériel</option>';
+  materiels.filter(materielDuService).forEach(m=>{const o=document.createElement("option");o.value=m.id;o.textContent=(m.Materiel||"Matériel sans nom")+" (stock : "+(m.Quantite??0)+")";s.appendChild(o);});
+  if(s.options.length===1){const o=document.createElement("option");o.disabled=true;o.textContent="Aucun matériel rattaché à votre service.";s.appendChild(o);}
+  afficherDetailsMaterielReservation();
+}
+function afficherDetailsMaterielReservation(){
+  const z=$("reservation-materiel-details"),m=materielParId($("reservation-materiel").value);
+  z.textContent=m?"Emplacement : "+(m.Emplacement||"non renseigné")+" · État : "+(m.Etat||"non renseigné"):"Les informations d’emplacement et d’état apparaîtront après sélection du matériel.";
+}
+function datesReservation(){
+  const da=$("reservation-debut-date").value,fa=$("reservation-fin-date").value,ha=$("reservation-debut-time").value,hf=$("reservation-fin-time").value;
+  if(!da||!fa||!ha||!hf)return {ok:false,message:"Renseignez les dates et les heures de début et de fin."};
+  const [y1,m1,d1]=da.split("-").map(Number),[h1,n1]=ha.split(":").map(Number),[y2,m2,d2]=fa.split("-").map(Number),[h2,n2]=hf.split(":").map(Number);
+  const debut=new Date(y1,m1-1,d1,h1,n1).getTime()/1000,fin=new Date(y2,m2-1,d2,h2,n2).getTime()/1000;
+  if(!Number.isFinite(debut)||!Number.isFinite(fin))return {ok:false,message:"Dates ou heures invalides."};
+  if(debut<Date.now()/1000)return {ok:false,message:"La date et l’heure de début ne peuvent pas être dans le passé."};
+  if(fin<=debut)return {ok:false,message:"La fin doit être postérieure au début."};
+  return {ok:true,debut,fin};
+}
+function verifierReservation(){
+  const id=Number($("reservation-materiel").value),q=Number($("reservation-quantite").value),dt=datesReservation(),btn=$("reservation-enregistrer"),z=$("reservation-disponibilite");btn.disabled=true;
+  if(!currentUserRecord||currentUserRecord.ReferentMateriel!==true){z.className="error";z.textContent="Cette fonction est réservée aux référents matériel.";return;}
+  if(!id){z.className="info";z.textContent="Sélectionnez un matériel.";return;}
+  if(!Number.isInteger(q)||q<1){z.className="error";z.textContent="La quantité doit être un entier positif.";return;}
+  if(!dt.ok){z.className="error";z.textContent=dt.message;return;}
+  const m=materielParId(id);if(!m||!materielDuService(m)){z.className="error";z.textContent="Ce matériel n’appartient pas à votre service.";return;}
+  const available=stockDisponible(id,dt.debut,dt.fin);z.className=available>=q?"ok":"error";z.textContent="Quantité disponible estimée : "+Math.max(0,available)+"."+(available<q?" Stock insuffisant.":"");btn.disabled=available<q;
+}
+function extraireIdAjoute(result){
+  if(typeof result==="number")return result;
+  if(Array.isArray(result)){for(const x of result){const id=extraireIdAjoute(x);if(id!=null)return id;}}
+  if(result&&typeof result==="object"){if(typeof result.id==="number")return result.id;if(typeof result.rowId==="number")return result.rowId;}return null;
+}
+function creerNumeroDemande(){const d=new Date(),s=d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0")+"-"+String(d.getHours()).padStart(2,"0")+String(d.getMinutes()).padStart(2,"0")+String(d.getSeconds()).padStart(2,"0");return "DEM-"+s+"-"+Math.floor(Math.random()*9000+1000);}
+async function creerReservationReferent(){
+  const msg=$("reservation-message"),btn=$("reservation-enregistrer"),dt=datesReservation();msg.className="";msg.textContent="";
+  if(!currentUserRecord||currentUserRecord.ReferentMateriel!==true){msg.className="error";msg.textContent="Fonction réservée aux référents.";return;}
+  const id=Number($("reservation-materiel").value),q=Number($("reservation-quantite").value),m=materielParId(id);
+  if(!m||!materielDuService(m)||!dt.ok||!Number.isInteger(q)||q<1||!$("reservation-details").value.trim()){msg.className="error";msg.textContent=!$("reservation-details").value.trim()?"Précisez le motif ou l’utilisation prévue.":"Vérifiez le matériel, les dates et la quantité.";return;}
+  btn.disabled=true;let parentId=null;
+  try{
+    const [rm,rd,rs]=await Promise.all([grist.docApi.fetchTable(TABLE_MATERIEL),grist.docApi.fetchTable(TABLE_DEMANDES),grist.docApi.fetchTable(TABLE_SUIVI)]);materiels=rowsFromGrist(rm);demandes=rowsFromGrist(rd);lignes=rowsFromGrist(rs);
+    const latest=materielParId(id);if(!latest||!materielDuService(latest))throw Error("Ce matériel ne relève plus de votre service.");
+    if(stockDisponible(id,dt.debut,dt.fin)<q)throw Error("Le stock disponible est insuffisant pour cette période.");
+    const idDemande=creerNumeroDemande(),fields={IdDemande:idDemande,Demandeur:currentUserRecord.id,ServiceDemandeur:serviceUtilisateur(),DebutPret:dt.debut,FinPret:dt.fin,DetailsDemande:$("reservation-details").value.trim()};
+    const result=await grist.docApi.applyUserActions([["AddRecord",TABLE_DEMANDES,null,fields]]);parentId=extraireIdAjoute(result);
+    if(parentId==null){const fresh=rowsFromGrist(await grist.docApi.fetchTable(TABLE_DEMANDES)),row=fresh.find(d=>d.IdDemande===idDemande);if(row)parentId=row.id;}
+    if(parentId==null)throw Error("La demande a été créée mais son identifiant n’a pas pu être retrouvé. Vérifiez DEMANDES avant de recommencer.");
+    await grist.docApi.applyUserActions([["AddRecord",TABLE_SUIVI,null,{Demande:parentId,Materiel:id,Quantite:q,StatutDemande:"Validée"}]]);
+    msg.className="ok";msg.textContent="Réservation enregistrée et automatiquement validée.";
+    $("reservation-details").value="";$("reservation-debut-date").value="";$("reservation-fin-date").value="";$("reservation-debut-time").value="09:00";$("reservation-fin-time").value="17:00";$("reservation-materiel").value="";$("reservation-quantite").value="1";await chargerDonnees();
+  }catch(e){msg.className="error";msg.textContent="Réservation non finalisée : "+(e.message||e);btn.disabled=false;}
 }
 function ouvrirVue(id){
-  ["vue-accueil","vue-recherche","vue-ajout"].forEach(viewId=>$(viewId).classList.toggle("hidden",viewId!==id));
+  ["vue-accueil","vue-recherche","vue-reservation","vue-ajout"].forEach(viewId=>$(viewId).classList.toggle("hidden",viewId!==id));
   $("fiche-section").classList.add("hidden");
 }
 function ouvrirAjout(){
@@ -308,6 +387,11 @@ async function enregistrerFiche(){
 $("filtre-categorie").addEventListener("change",afficherResultats);
 $("recherche").addEventListener("input",afficherResultats);
 $("aller-recherche").addEventListener("click",()=>ouvrirVue("vue-recherche"));
+$("aller-reservation").addEventListener("click",()=>ouvrirVue("vue-reservation"));
+$("retour-accueil-reservation").addEventListener("click",()=>ouvrirVue("vue-accueil"));
+$("reservation-materiel").addEventListener("change",()=>{afficherDetailsMaterielReservation();verifierReservation();});
+["reservation-quantite","reservation-debut-date","reservation-debut-time","reservation-fin-date","reservation-fin-time"].forEach(id=>$(id).addEventListener("input",verifierReservation));
+$("reservation-enregistrer").addEventListener("click",creerReservationReferent);
 $("aller-ajout").addEventListener("click",ouvrirAjout);
 $("retour-accueil-recherche").addEventListener("click",()=>ouvrirVue("vue-accueil"));
 $("retour-accueil-ajout").addEventListener("click",()=>ouvrirVue("vue-accueil"));
